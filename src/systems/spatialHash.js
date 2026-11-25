@@ -67,8 +67,16 @@ export class SpatialHash {
 
   /** Reconstruye el hash completo desde las entidades vivas del almacén. */
   reconstruir() {
+    this.reconstruirDesde(this.almacen.vivos);
+  }
+
+  /**
+   * Reconstruye desde una lista de ids dada. La usan los workers: su lista
+   * de vivos es la que reciben en el mensaje del hilo principal.
+   * @param {ArrayLike<number>} vivos
+   */
+  reconstruirDesde(vivos) {
     this.limpiar();
-    const vivos = this.almacen.vivos;
     for (let i = 0; i < vivos.length; i++) {
       this.insertar(vivos[i]);
     }

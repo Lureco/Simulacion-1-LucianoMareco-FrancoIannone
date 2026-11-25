@@ -20,9 +20,9 @@ export const CONFIG = {
   // ─────────────────────────────────────────────────────────────
   mundo: {
     /** Ancho del mundo en celdas. */
-    ancho: 256,
+    ancho: 2048,
     /** Alto del mundo en celdas. */
-    alto: 256,
+    alto: 2048,
     /** Semilla por defecto. Cambiarla regenera TODO el mapa de forma reproducible. */
     seedPorDefecto: 1337,
     /** Tamaño de celda en píxeles de pantalla. */
@@ -175,10 +175,10 @@ export const CONFIG = {
   entidadesEstaticas: {
     /**
      * Semillas exactas al generar un mapa (menú/R) y siembra por defecto.
-     * Medido en 2247 celdas sobre la isla de la seed por defecto para mantener
-     * el aspecto inicial del mapa.
+     * La isla del mundo de 2048×2048 es ~64× más grande que la anterior, así
+     * que la siembra se escala para que 10.000 animales tengan comida cerca.
      */
-    poblacionInicial: 2247,
+    poblacionInicial: 40000,
     /** Actualizar el render de plantas cada N ticks (la vegetación cambia lento). */
     ticksPorRefrescoRender: 10,
     /** Umbral de `radioExpansion` a partir del cual se incluyen las diagonales. */
@@ -225,7 +225,7 @@ export const CONFIG = {
   // ─────────────────────────────────────────────────────────────
   entidades: {
     /** Máximo de entidades vivas simultáneas (evita colapso de memoria). */
-    maxEntidades: 4000,
+    maxEntidades: 10000,
     /** Vida máxima en ticks antes de morir por edad. */
     edadMaximaTicks: 60 * 60 * 12, // 12 minutos de simulación
     /** Multiplicador de lentitud al cruzar agua (movement.js, T40). */
@@ -258,7 +258,7 @@ export const CONFIG = {
   // HERBÍVORO [P2]
   // ─────────────────────────────────────────────────────────────
   herbivoro: {
-    poblacionInicial: 120,
+    poblacionInicial: 5000,
     /** Velocidad en celdas por segundo. */
     velocidad: 1.2,
     /** Radio de visión en celdas. */
@@ -322,7 +322,7 @@ export const CONFIG = {
   // DEPREDADOR [P2]
   // ─────────────────────────────────────────────────────────────
   depredador: {
-    poblacionInicial: 25,
+    poblacionInicial: 5000,
     /** Más rápido que el herbívoro, pero menos eficiente (T44). */
     velocidad: 1.7,
     radioVision: 9,
@@ -480,6 +480,19 @@ export const CONFIG = {
     factorZoom: 1.12,
     /** Segundos de transición al enfocar una entidad con la tecla F (main.js). */
     dtEnfocar: 0.5,
+  },
+
+  // ─────────────────────────────────────────────────────────────
+  // MULTINÚCLEO [AMBOS]
+  // ─────────────────────────────────────────────────────────────
+  /**
+   * Paralelismo de la simulación con Web Workers + SharedArrayBuffer.
+   * `workers: 0` elige `min(maxWorkers, hardwareConcurrency - 1)`;
+   * `workers: 1` fuerza el modo de un solo hilo (útil para comparar).
+   */
+  multinucleo: {
+    workers: 0,
+    maxWorkers: 4,
   },
 };
 

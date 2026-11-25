@@ -71,12 +71,15 @@ describe('presets', () => {
     expect(esNombreValido('x'.repeat(41))).toBe(false);
   });
 
-  it('el preset «Máximo estable» usa el tope de entidades y valores válidos', () => {
+  it('el preset «Máximo estable» usa su población prevista y valores válidos', () => {
     const preset = PRESETS['Máximo estable'];
     expect(preset).toBeDefined();
     const valido = limpiarValores(preset);
     expect(valido).toEqual(preset);
-    expect(preset.herbivoro.poblacionInicial + preset.depredador.poblacionInicial).toBe(
+    // El preset conserva los 4.000 animales con los que fue validado; el tope
+    // global del mundo grande (10.000) no lo redefine.
+    expect(preset.herbivoro.poblacionInicial + preset.depredador.poblacionInicial).toBe(4000);
+    expect(preset.herbivoro.poblacionInicial + preset.depredador.poblacionInicial).toBeLessThanOrEqual(
       CONFIG_BASE.entidades.maxEntidades,
     );
     expect(preset.entidadesEstaticas.poblacionInicial).toBeLessThan(
@@ -113,7 +116,7 @@ describe('presets', () => {
     expect(preset.herbivoro.radioVision).toBe(estable.herbivoro.radioVision);
     expect(preset.depredador.radioVision).toBe(estable.depredador.radioVision);
     expect(preset.herbivoro.poblacionInicial + preset.depredador.poblacionInicial).toBe(
-      CONFIG_BASE.entidades.maxEntidades,
+      estable.herbivoro.poblacionInicial + estable.depredador.poblacionInicial,
     );
   });
 });

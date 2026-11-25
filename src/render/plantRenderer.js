@@ -35,7 +35,16 @@ export class PlantRenderer {
    *   capacidad?: number
    * }} opciones
    */
-  constructor(_app, { atlas, tileSize, capacidad = CONFIG.mundo.ancho * CONFIG.mundo.alto }) {
+  constructor(_app, { atlas, tileSize, capacidad }) {
+    if (capacidad === undefined) {
+      // Reservar `grid.total` serían 4,19 M partículas en el mundo de 2048².
+      // El peor caso real es el zoom mínimo con margen de culling.
+      const margen = CONFIG.render.margenCulling;
+      const zoom = CONFIG.camara.zoomMin;
+      const columnas = Math.ceil((CONFIG.render.anchoVentana + 2 * margen) / (tileSize * zoom));
+      const filas = Math.ceil((CONFIG.render.altoVentana + 2 * margen) / (tileSize * zoom));
+      capacidad = columnas * filas;
+    }
     this.atlas = atlas;
     this.tileSize = tileSize;
     this.capacidad = capacidad;
@@ -83,11 +92,10 @@ export class PlantRenderer {
     this.contenedor.boundsArea = new Rectangle(0, 0, 1, 1);
 
     /**
-     * Pixi hace un render inicial ANTES del primer `bucle()` (autoStart del
-     * ticker), con las 65.536 partículas del pool y todavía sin reconstruir.
-     * Sin este `update()` los atributos estáticos no se suben y ese primer
-     * draw call falla con GL_INVALID_OPERATION. `reconstruir()` vuelve a
-     * marcarlo al cambiar los frames.
+     * El primer `app.render()` ocurre al final del primer `bucle()`, con el
+     * pool completo y todavía sin reconstruir. Sin este `update()` los
+     * atributos estáticos no se suben y ese primer draw call falla con
+     * GL_INVALID_OPERATION. `reconstruir()` vuelve a marcarlo al cambiar frames.
      */
     this.contenedor.update();
 

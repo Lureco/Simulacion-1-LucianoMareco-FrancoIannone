@@ -30,19 +30,18 @@ import { CONFIG } from '../src/config.js';
 function correrSimulacion(seed, ticks) {
   const prng = new PRNG(seed);
   const manager = new EntityManager();
+  // El determinismo no depende del tamaño del mundo. Se usa un mundo chico
+  // para que los 300 ticks × 2 corridas no paguen el hash de 2048×2048.
+  const ancho = 64;
+  const alto = 64;
 
   const ctx = crearContexto({
     prng,
-    mundo: { ancho: CONFIG.mundo.ancho, alto: CONFIG.mundo.alto },
+    mundo: { ancho, alto },
     config: CONFIG,
   });
   ctx.entidades = manager;
-  ctx.hash = new SpatialHash(
-    manager,
-    CONFIG.mundo.ancho,
-    CONFIG.mundo.alto,
-    CONFIG.percepcion.celdaHash,
-  );
+  ctx.hash = new SpatialHash(manager, ancho, alto, CONFIG.percepcion.celdaHash);
 
   sembrar(ctx, 30, ESPECIE.HERBIVORO);
   sembrar(ctx, 10, ESPECIE.PREDADOR);

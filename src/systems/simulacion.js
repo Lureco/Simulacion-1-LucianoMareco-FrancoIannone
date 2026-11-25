@@ -77,8 +77,9 @@ export function actualizarEntidad(id, dt, ctx) {
  */
 export function aplicarMuertes(ctx) {
   const muertos = muertesDe(ctx);
-  const n = muertos.length;
-  for (let i = 0; i < n; i++) ctx.entidades.eliminar(muertos[i]);
+  // Baja en lote: el manager compacta `vivos`/`porTipo` en una sola pasada
+  // en vez de buscar y splicar por cada muerte.
+  const n = ctx.entidades.eliminarVarios(muertos);
   muertos.length = 0;
   if (n > 0) ctx.muertesTotales += n;
   return n;
@@ -147,6 +148,26 @@ export function pasoDeSimulacion(ctx, dt) {
   // 5. El autómata de vegetación va después de las entidades: el orden
   //    (comer → crecer) es determinista y queda documentado acá.
   ctx.plantasNacidas = pasoVegetacion(ctx);
+}
+
+/**
+ * Paso de simulación con el pool de workers (multinúcleo).
+ *
+ * Mismo orden que `pasoDeSimulacion`: entidades → muertes → nacimientos →
+ * hash → vegetación. La diferencia es que las dos fases caras (IA y plantas)
+ * se reparten entre workers y acá solo se aplican los resultados.
+ *
+ * @param {object} ctx Contexto con `ctx._pool` activo.
+ * @param {number} dt Segundos del timestep fijo.
+ */
+export async function pasoDeSimulacionParalelo(ctx, dt) {
+  ctx.tick++;
+  const pool = ctx._pool;
+  await pool.pasoEntidades(ctx, dt);
+  aplicarMuertes(ctx);
+  aplicarNacimientos(ctx);
+  ctx.hash.reconstruir();
+  await pool.pasoVegetacion(ctx);
 }
 
 /** Reexportado para no obligar a los tests a importar el enum a mano. */

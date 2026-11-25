@@ -21,7 +21,13 @@ import { crearContexto } from './core/contexto.js';
 import { EntityManager } from './entities/entityManager.js';
 import { ESPECIE } from './entities/entity.js';
 import { SpatialHash } from './systems/spatialHash.js';
-import { pasoDeSimulacion, sembrar, repartirEdadesIniciales } from './systems/simulacion.js';
+import {
+  pasoDeSimulacion,
+  pasoDeSimulacionParalelo,
+  sembrar,
+  repartirEdadesIniciales,
+} from './systems/simulacion.js';
+import { WorkerPool } from './core/workerPool.js';
 import { Camera } from './render/camera.js';
 import { EntityRenderer } from './render/entityRenderer.js';
 import { TerrainRenderer } from './render/terrainRenderer.js';
@@ -55,6 +61,9 @@ await app.init({
   antialias: false,
   resolution: window.devicePixelRatio ?? 1,
   autoDensity: true,
+  // El bucle propio llamamos a `app.render()` al final de cada frame (T25).
+  // Con el autoStart de Pixi había DOS renders completos por frame.
+  autoStart: false,
 });
 
 const contenedor = document.getElementById('app');
@@ -111,7 +120,11 @@ function poblar() {
  * evita que una ruta reinicie el gráfico y la otra no (regresión T61).
  * @param {{seed: number, plantas: number, herbivoros: number, depredadores: number}} parametros
  */
-function regenerarMundo({ seed, plantas, herbivoros, depredadores }) {
+async function regenerarMundo({ seed, plantas, herbivoros, depredadores }) {
+  // La grilla se reemplaza: los workers siguen leyendo la anterior. Se cierran
+  // y se vuelven a crear al terminar la siembra.
+  ctx._pool?.cerrar();
+  ctx._pool = null;
   ESTADO.seed = seed >>> 0;
   ESTADO.inicial = { plantas, herbivoros, depredadores };
 
@@ -130,6 +143,13 @@ function regenerarMundo({ seed, plantas, herbivoros, depredadores }) {
   sembrarVegetacion(ctx, plantas);
   plantRenderer.invalidar();
   poblar();
+  await reiniciarPool();
+}
+
+/** Crea el pool sobre el mundo ya sembrado (o lo deja en modo single). */
+async function reiniciarPool() {
+  ctx._pool = await WorkerPool.crear(ctx);
+  if (ctx._pool) hud.avisar(`simulación en ${ctx._pool.cantidad} núcleos`);
 }
 
 // ── Mundo y render ────────────────────────────────────────────────
@@ -159,7 +179,6 @@ const renderer = new EntityRenderer(app, { atlas, tileSize: tile });
 const plantRenderer = new PlantRenderer(app, {
   atlas,
   tileSize: tile,
-  capacidad: ctx.grid.total,
 });
 // Orden de capas: terreno abajo, plantas encima, entidades arriba.
 app.stage.addChild(plantRenderer.contenedor);
@@ -359,9 +378,10 @@ window.addEventListener(
 
 // ── Bucle principal (timestep fijo + acumulador) ─────────────────
 
-/** Avanza la simulación un paso fijo. */
-function simular(dt) {
-  pasoDeSimulacion(ctx, dt);
+/** Avanza la simulación un paso fijo, en workers o en el hilo principal. */
+async function simular(dt) {
+  if (ctx._pool?.activo) await pasoDeSimulacionParalelo(ctx, dt);
+  else pasoDeSimulacion(ctx, dt);
 }
 
 let anterior = performance.now();
@@ -388,7 +408,14 @@ function conteoPlantasActual(ahora) {
   return conteoPlantasCache;
 }
 
-function bucle(ahora) {
+let enBucle = false;
+
+async function bucle(ahora) {
+  // Con workers un tick/espera puede cruzar varios frames de rAF. Evitamos
+  // dos bucles simultáneos: el que termina pide el siguiente frame.
+  if (enBucle) return;
+  enBucle = true;
+  try {
   // `delta` es el tiempo real del frame. NUNCA se usa para mover entidades:
   // solo alimenta el acumulador, que produce pasos fijos de 1/60 s.
   const delta = Math.min((ahora - anterior) / 1000, CONFIG.tiempo.deltaMaximo);
@@ -399,7 +426,7 @@ function bucle(ahora) {
     acumulador += delta * ESTADO.escalaSimulacion;
     let pasos = 0;
     while (acumulador >= CONFIG.tiempo.pasoFijo && pasos < CONFIG.tiempo.maxPasosPorFrame) {
-      simular(CONFIG.tiempo.pasoFijo);
+      await simular(CONFIG.tiempo.pasoFijo);
       acumulador -= CONFIG.tiempo.pasoFijo;
       pasos++;
     }
@@ -469,8 +496,11 @@ function bucle(ahora) {
     ahora,
   );
 
-  app.render();
-  requestAnimationFrame(bucle);
+    app.render();
+  } finally {
+    enBucle = false;
+    requestAnimationFrame(bucle);
+  }
 }
 
 // T74: el arranque también se informa en pantalla; no queda console.log de
@@ -482,6 +512,10 @@ hud.avisar(`seed ${ESTADO.seed} · ${CONFIG.mundo.ancho}×${CONFIG.mundo.alto} c
 // cuando cambia la cámara o crece la población.
 plantRenderer.reservarBufferGPU(app);
 renderer.reservarBufferGPU(app);
+
+// Los workers se crean después de sembrar: necesitan la máscara de vegetación
+// y las capas de la grilla ya construidas.
+await reiniciarPool();
 
 requestAnimationFrame(bucle);
 

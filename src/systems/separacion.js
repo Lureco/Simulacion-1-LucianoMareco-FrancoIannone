@@ -73,12 +73,15 @@ export function aplicarSeparacion(id, ctx) {
     sepY += (dy / d) * fuerza;
   }
 
-  const separacion = Math.hypot(sepX, sepY);
+  // `Math.hypot` es varias veces más lento que `sqrt` en el bucle caliente
+  // (se llama una vez por entidad). Las componentes son finitas y acotadas,
+  // así que no necesitamos su manejo de overflow/underflow.
+  const separacion = Math.sqrt(sepX * sepX + sepY * sepY);
   if (separacion <= 1e-8) return;
 
   const rumboX = a.dirX[id] + sepX;
   const rumboY = a.dirY[id] + sepY;
-  const longitud = Math.hypot(rumboX, rumboY);
+  const longitud = Math.sqrt(rumboX * rumboX + rumboY * rumboY);
   if (longitud <= 1e-8) return;
 
   a.dirX[id] = rumboX / longitud;

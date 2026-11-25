@@ -234,6 +234,72 @@ export class EntityManager {
     this.version++;
   }
 
+  /**
+   * Da de baja varias entidades en UNA sola pasada por `vivos` y `porTipo`.
+   *
+   * `eliminar()` hace `indexOf` + `splice` por baja: con miles de entidades y
+   * varias muertes por tick eso es O(muertos × vivos). Acá se marcan los ids
+   * en un `Uint8Array` cacheado, se compactan las listas recorriéndolas una
+   * vez y se liberan los ids al final. El orden relativo de los supervivientes
+   * se conserva, así que el recorrido de la IA es idéntico.
+   *
+   * No crea nada en el bucle: el propio `ids` se usa como buffer de ids
+   * válidos (se descartan duplicados y bajas repetidas).
+   *
+   * @param {number[]} ids Ids anotados para baja. Se REUTILIZA como buffer.
+   * @returns {number} Cuántas bajas se aplicaron.
+   */
+  eliminarVarios(ids) {
+    const n = ids.length;
+    if (n === 0) return 0;
+
+    if (this._bajasMarca === undefined || this._bajasMarca.length < this.capacidad) {
+      this._bajasMarca = new Uint8Array(this.capacidad);
+    }
+    const marca = this._bajasMarca;
+
+    let validas = 0;
+    for (let k = 0; k < n; k++) {
+      const id = ids[k];
+      if (id < 0 || id >= marca.length || !this.vivo[id] || marca[id] === 1) continue;
+      marca[id] = 1;
+      ids[validas++] = id;
+    }
+    if (validas === 0) return 0;
+
+    let w = 0;
+    for (let i = 0; i < this.vivos.length; i++) {
+      const id = this.vivos[i];
+      if (marca[id] === 1) continue;
+      this.vivos[w++] = id;
+    }
+    this.vivos.length = w;
+
+    for (const lista of this.porTipo.values()) {
+      w = 0;
+      for (let i = 0; i < lista.length; i++) {
+        const id = lista[i];
+        if (marca[id] === 1) continue;
+        lista[w++] = id;
+      }
+      lista.length = w;
+    }
+
+    for (let k = 0; k < validas; k++) {
+      const id = ids[k];
+      this.vivo[id] = 0;
+      this.moribundo[id] = 0;
+      this.presa[id] = -1;
+      this._especie[id] = undefined;
+      this.libres.push(id);
+      marca[id] = 0;
+    }
+
+    this.cantidad -= validas;
+    this.version += validas;
+    return validas;
+  }
+
   /** @param {number} id @returns {import('./entity.js').Especie|undefined} */
   especie(id) {
     return this._especie[id];
