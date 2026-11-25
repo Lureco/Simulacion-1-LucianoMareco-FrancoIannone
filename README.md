@@ -85,14 +85,16 @@ texto (se hashea de forma determinista); las cantidades de NPCs se limitan a
 cantidades elegidas en el panel.
 
 En **Presets** hay incluidos (*Por defecto*, *Bosque frondoso*, *Cacería*, *Isla
-tranquila*, *Simulación rápida*, *Máximo estable* y ***Máximo estable ×2***) y los tuyos.
+tranquila*, *Simulación rápida*, *Máximo estable*, *Máximo estable ×2* y
+***Máximo estable ×100***) y los tuyos.
 Elegir uno **llena el formulario** para que lo revises y recién apliques. **Máximo
 estable** arranca con los 4.000 animales del tope (3.850 herbívoros + 150 depredadores)
 y mantiene las tres especies sin colapso a 60 FPS (D32). **Máximo estable ×2** es el
 mismo escenario con el tiempo comprimido al doble: velocidades, hambre, sed, crecimiento
 y expansión se duplican, y las duraciones en ticks se reducen a la mitad. Sigue corriendo
 a 60 ticks/s: no usa `escalaSimulacion` ni más pasos por frame, así que lo que antes
-pasaba en 10 minutos pasa en 5 minutos reales (D33). Podés guardar el estado actual con
+pasaba en 10 minutos pasa en 5 minutos reales (D33). ***Máximo estable ×100*** usa
+`probExpansion: 1` para colonizar rápido sin cambiar cadencias (D34). Podés guardar el estado actual con
 **Guardar como…**, borrar tus presets, descargar el seleccionado o la colección completa
 en JSON y subirlos con **Subir JSON** (los nombres repetidos se actualizan). Todo se guarda
 en `localStorage`.
@@ -122,16 +124,17 @@ Hitos según `TAREAS.md`:
 | **F7** Balance y performance | ✅ Hecho | 10 min simulados, bucle de ajuste, perfilado y culling (T58-T64, T83) |
 | **F7.5** Sprites y atlas | ✅ Hecho | Atlas único de PNG reales + `ParticleContainer`: plantas por estado y animales con cycle de caminar (T75-T82); peor caso medido en 5,69 ms/frame |
 | **F8** Extras y entrega | ✅ Hecho (código) | Pasto + micelio con competencia, herencia de 5 genes, seed copiable, build servido, docs y entrega (T65-T74). Video y revisión cruzada: pasos manuales en `docs/DEMO.md` |
+| **F9** Escala y multinúcleo | ✅ Hecho | Mundo 2048², 10.000 animales, render único por frame, vegetación con máscara de bits y simulación en Web Workers + `SharedArrayBuffer` (D34/D35) |
 
 ### Qué se ve hoy
 
-Un **mundo 256×256** con agua, arena y tierra generados por ruido con
+Un **mundo 2048×2048** con agua, arena y tierra generados por ruido con
 semilla: islas y continentes con costas naturales, reproducibles celda a
 celda. Las transiciones agua/arena/tierra se suavizan con **marching squares**
 en estilo pixel art (configurable en `terreno.marchingSquares`,
 `terreno.pixelesPorCeldaMarching` y `terreno.maxTamanoTexturaMarching`). El
 mapa se divide en texturas-chunk para evitar textures demasiado grandes. Las plantas cubren la tierra y crecen por un autómata celular. Sobre
-ese mapa, **120 herbívoros** y **25 carnívoros**. Los herbívoros **comen**
+ese mapa, **5.000 herbívoros** y **5.000 carnívoros** por defecto. Los herbívoros **comen**
 cuando tienen hambre, **van a beber** a la costa cuando tienen sed (y si no
 ven agua, caminan hacia ella siguiendo un campo precalculado), **se
 reproducen** cuando encuentran pareja, **huyen** si un
@@ -174,13 +177,18 @@ animal, la leyenda muestra además sus cinco genes como barras alrededor de `1.0
 - **Sin `Graphics` por celda o por frame**: un atlas único generado al arrancar desde los PNG de
   `assets/sprites/` (sin atlas commiteado ni dependencias nuevas). Cada renderer es un
   `ParticleContainer` → **2 draw calls por frame** sin importar la población.
-- **Capacidad tope garantizada**: hasta `grid.total` (65.536) celdas con planta y
-  `CONFIG.entidades.maxEntidades` (4.000) animales simultáneos: 5,69 ms/frame y 2,79 MB de heap
-  sin *sawtooth* en `node --expose-gc scripts/medirPeorCaso.mjs 60` (D18).
+- **Capacidad tope garantizada**: hasta `CONFIG.entidades.maxEntidades` (10.000) animales
+  simultáneos. La medición histórica de 65.536 plantas + 4.000 animales dio 5,69 ms/frame y
+  2,79 MB de heap sin *sawtooth* (D18); el mundo actual tiene 4,19 M celdas.
 - **Culling por cámara**: la vegetación solo se barre en el rectángulo visible más
   `CONFIG.render.margenCulling`, y los animales fuera de pantalla no se cargan.
+- **Multinúcleo**: IA y vegetación se reparten entre Web Workers sobre
+  `SharedArrayBuffer`; 4 workers pasan de 8,32 a 27,75 ticks/s (3,3×). El render sigue en el
+  hilo principal. Requiere los headers COOP/COEP que Vite ya agrega; sin SAB o workers se
+  cae automáticamente al modo de un hilo. Ver D35.
 
-Ver `docs/DECISIONES.md` D18 para la API de Pixi confirmada y las alternativas descartadas.
+Ver `docs/DECISIONES.md` D18 para la API de Pixi confirmada, D34 para el salto de escala y D35
+para el diseño multinúcleo.
 
 ---
 
@@ -194,6 +202,9 @@ src/
 │  ├─ prng.js           # PRNG con semilla (mulberry32)
 │  ├─ noise.js          # Value Noise + fBm con semilla (T11/T12)
 │  ├─ contexto.js       # ctx: { prng, mundo, grid, config, hash, entidades }
+│  ├─ memoriaCompartida.js # capas SoA/grid → SharedArrayBuffer (D35)
+│  ├─ workerPool.js     # orquesta fases de IA y vegetación en N workers (D35)
+│  ├─ simWorker.js      # hilo de simulación: partición de entidades y máscara
 │  └─ utils.js          # clamp, lerp, índices de celda
 ├─ world/
 │  ├─ cell.js           # constantes TERRENO / PLANTA (contrato §3)

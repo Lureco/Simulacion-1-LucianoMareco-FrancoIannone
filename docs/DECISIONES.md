@@ -1129,6 +1129,105 @@ duraciones son la mitad y que los radios y el tope de 4.000 no cambian. `npm tes
 
 ---
 
+## D34 · Mundo 2048² y 10.000 entidades: el coste estaba en el render, no en la IA
+
+**Contexto.** El objetivo era llevar la simulación a `2048 × 2048` celdas (4,19 M) con
+10.000 animales (5.000 herbívoros + 5.000 depredadores). El primer perfil CDP mostró un
+síntoma engañoso: la IA parecía cara (~11 %) y `pasoVegetacion` dominaba el muestreo (33 %),
+pero el HUD apenas alcanzaba 12–15 fps.
+
+**Medición del cuello.** Con CDP en Chrome headless había **3 callbacks de rAF por frame y
+6 `drawElements`**: el `TickerPlugin` de Pixi arranca con `autoStart: true` y `main.js`
+además llamaba `app.render()`. Estábamos renderizando dos veces cada frame. El perfil del
+callback caro (~18 ms) era en realidad el segundo render.
+
+**Decisión.**
+
+1. **Un solo render por frame.** `Application.init({ autoStart: false })` y render manual al
+   final de `bucle()`. Pasó a 2 callbacks y 4 draws por frame.
+2. **La grilla no se recorre entera por tick.** `pasoVegetacion` usa una máscara de bits
+   (`Uint32Array`, 1 bit por celda) y recorre solo las palabras con vegetación, en orden de
+   índice ascendente para no alterar el consumo del PRNG. Las reglas por especie se resuelven
+   una vez fuera del bucle.
+3. **El HUD no hace un segundo barrido.** `pasoVegetacion` acumula `pasto`/`micelio` en el
+   mismo recorrido y lo guarda en `ctx._conteoPlantas`; `contarPlantasPorEspecie()` reutiliza
+   ese valor cuando el tick coincide. `comerPlanta()` lo invalida.
+4. **El pool de partículas no reserva 4,19 M.** `PlantRenderer` calcula su capacidad desde
+   la ventana visible, el margen de culling y `zoomMin`, no desde `grid.total`.
+5. **Bajas en lote.** `EntityManager.eliminarVarios(ids)` reemplaza miles de llamadas a
+   `eliminar()` por tick, conservando el incremento de `version`.
+6. `Math.hypot` → `Math.sqrt(x*x + y*y)` en el bucle caliente de separación.
+
+El preset `Máximo estable ×100` (commit `3f265fd`) quedó como configuración precargada: usa
+`probExpansion: 1` y no introduce cadencias nuevas, así que no altera el orden del PRNG.
+
+**Resultado.** Con workers (D35) el hilo principal queda ~82 % idle; el coste restante
+visible es `SpatialHash.limpiar` (13 %), que ya no bloquea la simulación. El HUD muestra
+~407.000 plantas y 5.000/5.000 animales con 0 errores de consola a los pocos segundos.
+
+**Verificación:** `npm test -- --run` (23 archivos, 233 tests), `npm run lint` y
+`npm run build` en verde; `tests/determinismo.test.js` usa un mundo 64×64 para la huella
+larga y `tests/presets.test.js` comprueba que los presets no superan `maxEntidades`.
+
+---
+
+## D35 · Multinúcleo con Web Workers + SharedArrayBuffer
+
+**Contexto.** Con 10.000 entidades el hilo principal ya no era el límite, pero un solo núcleo
+sí lo era. Pedido: paralelizar «todo lo posible». El render se dejó en el hilo principal:
+mover Pixi a `OffscreenCanvas` liberaría el main thread pero no bajaría el coste del tick.
+
+**Decisión.**
+
+1. **Memoria compartida, no copias.** `src/core/memoriaCompartida.js` convierte las capas
+   SoA del `EntityManager`, las capas de la `Grid`, la máscara de plantas y la capa de edades
+   a `SharedArrayBuffer` **antes** de crear los workers. Copiar 10.000 entidades por tick con
+   `postMessage` anularía la ganancia. `vite.config.js` agrega `COOP: same-origin` y
+   `COEP: require-corp` en `server` y `preview`; sin esos headers no hay SAB.
+   Si el entorno no da SAB o workers, `WorkerPool.crear()` devuelve `null` y la simulación
+   sigue en un solo hilo, sin cambiar el comportamiento.
+2. **Dos fases paralelas.** `src/core/simWorker.js` reparte las entidades por índice
+   (`k = indice; k < vivos.length; k += cantidadWorkers`) y la máscara de vegetación por
+   palabras consecutivas. Cada worker reconstruye **su propio** `SpatialHash` antes de mover
+   a nadie: todos ven las posiciones del cierre del tick anterior. El main aplica muertes,
+   nacimientos y su propio hash entre ambas fases, igual que en el paso síncrono.
+3. **Determinismo por índice, no por llegada.** Cada worker usa `ctx.prng.fork(indice + 1)`;
+   el PRNG del main queda libre para las fases seriales. Los resultados se ordenan por índice
+   de worker en `WorkerPool._fase()`, así que el orden de mensajes no afecta al resultado.
+   La misma seed y el mismo número de workers dan la misma corrida (el modo de 1 hilo tiene
+   una secuencia de azar propia, como corresponde a un stream distinto).
+4. **Sin Atomics en la máscara de vegetación:** cada worker escribe solo su rango de palabras,
+   incluidas las semillas que crea. Una semilla que caería en el rango de otro se descarta.
+   Sí se usan `Atomics.or`/`Atomics.and` en `activar`/`desactivar`, porque `comerPlanta()`
+   ocurre durante la fase de IA y puede tocar cualquier palabra desde cualquier worker.
+5. **`Atomics.wait` no se usa en el main** (los navegadores lo prohíben): la sincronización
+   es `postMessage` + Promesas. `bucle()` es `async` y usa el flag `enBucle` para no abrir
+   dos bucles de rAF mientras se espera una fase.
+6. `CONFIG.multinucleo` (`workers: 0`, `maxWorkers: 4`): 0 elige
+   `min(maxWorkers, hardwareConcurrency - 1)`; 1 fuerza el modo clásico para comparar.
+   Los valores guardados en `localStorage` se validan con `copiarValidos`.
+
+**Resultado.** Medición CDP A/B en el mismo navegador, seed 1337, ventana de 6 s:
+
+| Configuración | ticks/s | ms/tick | fps HUD | errores |
+|---|---:|---:|---:|---:|
+| `workers: 1` | 8,32 | 120,18 | 10 | 0 |
+| `workers: 4` | 27,75 | 36,03 | 9 | 0 |
+
+Mejora de **3,3×** en throughput de simulación. El fps del HUD no sube porque el render
+sigue en el main y es el siguiente límite; lo que se eliminó fue la espera de la simulación.
+
+**Límites asumidos.** El render no se paralelizó. Dentro de una fase de IA dos workers podrían
+morder la misma planta en el mismo instante (el modo de un hilo lo evitaba por secuencialidad);
+el efecto es acotado y se prefiere antes que serializar la fase con cerrojos por celda.
+`CONFIG.multinucleo` no se expuso aún en el panel de configuración: se ajusta por
+`localStorage` o por código.
+
+**Verificación:** `npm test -- --run` (233/233), `npm run lint`, `npm run build` (genera
+`dist/assets/simWorker-*.js`) y dos perfiles CDP con 0 excepciones.
+
+---
+
 ## Registro de acuerdos pendientes
 
 | # | Tema | Quién | Estado |
