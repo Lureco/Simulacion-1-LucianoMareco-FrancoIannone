@@ -185,6 +185,14 @@ export const CONFIG = {
     ticksPorPasoVegetacion: 6,
     /** Umbral de `radioExpansion` a partir del cual se incluyen las diagonales. */
     umbralVecindadDiagonal: 8,
+    /**
+     * Dispersión del intervalo entre expansiones de una planta adulta (0..1).
+     * El intervalo medio es `1 / probExpansion`; con 0.5 se sortea en
+     * [0.5·media, 1.5·media]. Así se mantiene la misma tasa de reproducción
+     * que con un sorteo por tick, pero se llama al PRNG una vez por expansión
+     * en vez de una vez por planta y por tick.
+     */
+    dispersionExpansion: 0.5,
   },
 
   // ─────────────────────────────────────────────────────────────

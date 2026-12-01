@@ -22,7 +22,7 @@ import { pasoVegetacion, sembrarVegetacion, contarPlantas } from '../src/systems
  * @param {object} [configPlantas] Parámetros a overridear de `CONFIG.plantas`.
  * @param {object} [overrides] Overrides adicionales por sección (p. ej. `entidadesEstaticas`, `micelio`).
  */
-function contextoConPlantas(configPlantas = {}, overrides = {}) {
+function contextoConPlantas(configPlantas = {}, overrides = {}, prng = new PRNG(1337)) {
   const ancho = 8;
   const alto = 8;
   const config = {
@@ -35,7 +35,7 @@ function contextoConPlantas(configPlantas = {}, overrides = {}) {
     micelio: { ...CONFIG.micelio, ...(overrides.micelio ?? {}) },
   };
   const ctx = crearContexto({
-    prng: new PRNG(1337),
+    prng,
     mundo: { ancho, alto },
     config,
   });
@@ -118,6 +118,28 @@ describe('expansión vegetal sin semillas duplicadas (T61)', () => {
 
     expect(nacimientos).toBe(2);
     expect(despues - antes).toBe(nacimientos);
+  });
+});
+
+describe('intervalo de expansión con contador Int16', () => {
+  it('sortea la espera al expandirse en vez de consultar el PRNG cada tick', () => {
+    const base = new PRNG(1337);
+    let llamadas = 0;
+    const prng = {
+      float: () => { llamadas++; return base.float(); },
+      int: (min, max) => { llamadas++; return base.int(min, max); },
+      intInclusive: (min, max) => { llamadas++; return base.intInclusive(min, max); },
+    };
+    const ctx = contextoConPlantas({ probExpansion: 0.2, ticksVidaAdulta: 1000 }, {}, prng);
+    ctx.grid.planta[ctx.grid.indice(4, 4)] = PLANTA.ADULTA;
+
+    let nacidos = 0;
+    for (let t = 0; t < 50; t++) nacidos += pasoVegetacion(ctx);
+
+    // La tasa media se mantiene (~10 intentos en 50 pasos), pero el PRNG se
+    // consulta una vez por intento y no una vez por planta y por tick.
+    expect(nacidos).toBeGreaterThan(1);
+    expect(llamadas).toBeLessThan(40);
   });
 });
 
