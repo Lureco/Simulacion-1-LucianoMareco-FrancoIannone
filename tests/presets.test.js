@@ -41,14 +41,14 @@ describe('presets', () => {
     const resultado = validarPresets({
       formato: FORMATO_PRESETS,
       presets: {
-        '  Mi isla  ': { plantas: { probExpansion: 0.2 } },
+        '  Mi isla  ': { plantas: { ticksExpansionMin: 6 } },
         Vacio: { invento: 1 },
-        '': { plantas: { probExpansion: 0.1 } },
+        '': { plantas: { ticksExpansionMin: 3 } },
       },
     });
 
     expect(Object.keys(resultado.presets)).toEqual(['Mi isla']);
-    expect(resultado.presets['Mi isla'].plantas.probExpansion).toBe(0.2);
+    expect(resultado.presets['Mi isla'].plantas.ticksExpansionMin).toBe(6);
     expect(resultado.errores).toHaveLength(2);
   });
 
@@ -93,19 +93,20 @@ describe('presets', () => {
     // El reloj (escalaSimulacion, pasoFijo, maxPasosPorFrame) queda intacto.
     expect(preset.tiempo).toBeUndefined();
 
-    // Tasas por segundo y probabilidades por tick: ×2.
+    // Tasas por segundo: ×2.
     expect(preset.herbivoro.velocidad).toBeCloseTo(CONFIG_BASE.herbivoro.velocidad * 2, 6);
     expect(preset.depredador.velocidad).toBe(estable.depredador.velocidad * 2);
     expect(preset.herbivoro.consumoHambre).toBeCloseTo(estable.herbivoro.consumoHambre * 2, 6);
     expect(preset.depredador.consumoSed).toBeCloseTo(estable.depredador.consumoSed * 2, 6);
-    expect(preset.plantas.probExpansion).toBeCloseTo(estable.plantas.probExpansion * 2, 6);
 
-    // Todo lo que se mide en ticks: ÷2.
+    // Todo lo que se mide en ticks: ÷2 (incluida la espera de expansión).
     expect(preset.herbivoro.cooldownReproduccion).toBe(estable.herbivoro.cooldownReproduccion / 2);
     expect(preset.depredador.edadMinimaReproduccion).toBe(
       estable.depredador.edadMinimaReproduccion / 2,
     );
     expect(preset.plantas.ticksVidaAdulta).toBe(estable.plantas.ticksVidaAdulta / 2);
+    expect(preset.plantas.ticksExpansionMin).toBe(estable.plantas.ticksExpansionMin / 2);
+    expect(preset.plantas.ticksExpansionMax).toBe(estable.plantas.ticksExpansionMax / 2);
     expect(preset.entidades.edadMaximaTicks).toBe(CONFIG_BASE.entidades.edadMaximaTicks / 2);
     expect(preset.percepcion.ticksEntreBusqueda).toBe(estable.percepcion.ticksEntreBusqueda / 2);
 

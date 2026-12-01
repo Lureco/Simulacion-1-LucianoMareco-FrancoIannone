@@ -295,7 +295,7 @@ determinismo queda garantizado porque ninguna de esas rutas usa `Math.random()`
 ni `Date.now()`: todo sale del PRNG del `ctx`.
 
 **Nota de balance (queda para F7):** con la comida saturando el mapa
-(`probExpansion` llena casi toda la tierra), el crecimiento poblacional es
+(la expansión vegetal llena casi toda la tierra), el crecimiento poblacional es
 exponencial hasta el tope `maxEntidades`; la única muerte frecuente es la vejez.
 La regulación por competencia es una tarea de balance posterior, no de F4.
 
@@ -1086,8 +1086,9 @@ factor **F = 2** aplicado al modelo, no al reloj:
 - **Tasas por segundo ×2:** `velocidad` (1,2 → 2,4 en herbívoro; 2 → 4 en depredador),
   `consumoHambre`, `consumoSed`, `crecimientoReproduccion`, `decaimientoReproduccion` y
   `ruidoRumbo` (mismo giro angular en la mitad de ticks).
-- **Probabilidades por tick ×2:** `probExpansion` (0,01 → 0,02; 0,008 → 0,016) y
-  `probDesplazamiento` del micelio (0,0002 → 0,0004).
+- **Espera de expansión ÷2:** `ticksExpansionMin/Max` (pasto 50–150 → 25–75;
+  micelio 60–190 → 31–94) y `probDesplazamiento` del micelio ×2
+  (0,0002 → 0,0004).
 - **Duraciones en ticks ÷2:** `edadMaximaTicks` (43.200 → 21.600), etapas de las plantas
   (20/60 → 10/30), `ticksVidaAdulta` (700 → 350 y 900 → 450), cooldowns y edades de
   reproducción, `ticksGiroMin/Max`, `ticksHuida`, `ticksEntreBusqueda*`,

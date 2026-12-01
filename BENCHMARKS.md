@@ -28,7 +28,7 @@ Tiempo medio por paso del autómata (la vegetación corre cada `ticksPorPasoVege
 
 ### Intervalo de expansión con contador `Int16`
 
-Antes, cada adulta tiraba `prng.float()` **en cada paso** para decidir si se expandía. Ahora, al llegar a adulta, sortea **una vez** cuántos pasos esperar (`1 / probExpansion` de media, con jitter `dispersionExpansion`). El PRNG se llama ~12× menos por adulta.
+Antes, cada adulta tiraba `prng.float()` **en cada paso** para decidir si se expandía. Ahora, al llegar a adulta, sortea **una vez** cuántos pasos esperar, entre `ticksExpansionMin` y `ticksExpansionMax` (ambos incluidos). El PRNG se llama ~12× menos por adulta.
 
 | Escenario | PRNG antes | PRNG ahora | Mejora de tiempo |
 |---|---|---|---|

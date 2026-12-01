@@ -26,7 +26,7 @@ import { PlantRenderer } from '../src/render/plantRenderer.js';
 function contexto(cfgPlantas = {}, cfgMicelio = {}, prng = new PRNG(1337), ancho = 8, alto = 8) {
   const config = {
     ...CONFIG,
-    plantas: { ...CONFIG.plantas, probExpansion: 0, ...cfgPlantas },
+    plantas: { ...CONFIG.plantas, ticksExpansionMin: 0, ticksExpansionMax: 0, ...cfgPlantas },
     micelio: { ...CONFIG.micelio, ...cfgMicelio },
   };
   const ctx = crearContexto({ prng, mundo: { ancho, alto }, config });
@@ -84,12 +84,12 @@ describe('T65 · reglas de crecimiento por especie', () => {
 
 describe('T66 · competencia territorial', () => {
   /** PRNG fijo: siempre intenta expandirse, siempre arranca por el vecino 0. */
-  const seguro = { float: () => 0, int: () => 0 };
+  const seguro = { float: () => 0, int: () => 0, intInclusive: () => 0 };
 
   it('el micelio desplaza al pasto vecino y lo cuenta', () => {
     const ctx = contexto(
-      { probExpansion: 0 },
-      { probExpansion: 1, probDesplazamiento: 1 },
+      { ticksExpansionMin: 0, ticksExpansionMax: 0 },
+      { ticksExpansionMin: 1, ticksExpansionMax: 1, probDesplazamiento: 1 },
       seguro,
       3,
       3,
@@ -114,7 +114,7 @@ describe('T66 · competencia territorial', () => {
   });
 
   it('el pasto nunca desplaza al micelio', () => {
-    const ctx = contexto({ probExpansion: 1 }, {}, seguro, 3, 3);
+    const ctx = contexto({ ticksExpansionMin: 1, ticksExpansionMax: 1 }, {}, seguro, 3, 3);
     const pasto = ctx.grid.indice(0, 1);
     const micelio = ctx.grid.indice(1, 1);
     ctx.grid.planta[pasto] = PLANTA.ADULTA;
@@ -130,7 +130,7 @@ describe('T66 · competencia territorial', () => {
   it('sin probabilidad de desplazamiento el pasto sobrevive', () => {
     const ctx = contexto(
       {},
-      { probExpansion: 1, probDesplazamiento: 0 },
+      { ticksExpansionMin: 1, ticksExpansionMax: 1, probDesplazamiento: 0 },
       seguro,
       3,
       3,

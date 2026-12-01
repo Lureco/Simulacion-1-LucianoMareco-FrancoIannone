@@ -31,7 +31,7 @@ function contextoConPlantas(configPlantas = {}, overrides = {}, prng = new PRNG(
       ...CONFIG.entidadesEstaticas,
       ...(overrides.entidadesEstaticas ?? {}),
     },
-    plantas: { ...CONFIG.plantas, probExpansion: 0, ...configPlantas },
+    plantas: { ...CONFIG.plantas, ticksExpansionMin: 0, ticksExpansionMax: 0, ...configPlantas },
     micelio: { ...CONFIG.micelio, ...(overrides.micelio ?? {}) },
   };
   const ctx = crearContexto({
@@ -102,10 +102,10 @@ describe('expansión vegetal sin semillas duplicadas (T61)', () => {
     // En una grilla 3×3, las adultas de (0,1) y (2,1) apuntan primero a (1,1).
     // Sin reserva inmediata, la segunda escribe la MISMA celda y el contador
     // reporta 2 nacimientos aunque en el mapa solo aparezca 1 semilla.
-    const prng = { float: () => 0, int: () => 0 };
+    const prng = { float: () => 0, int: () => 0, intInclusive: () => 0 };
     const config = {
       ...CONFIG,
-      plantas: { ...CONFIG.plantas, probExpansion: 1, ticksVidaAdulta: 100 },
+      plantas: { ...CONFIG.plantas, ticksExpansionMin: 1, ticksExpansionMax: 1, ticksVidaAdulta: 100 },
     };
     const ctx = crearContexto({ prng, mundo: { ancho: 3, alto: 3 }, config });
     ctx.grid = new Grid(3, 3); // toda tierra por defecto
@@ -130,7 +130,11 @@ describe('intervalo de expansión con contador Int16', () => {
       int: (min, max) => { llamadas++; return base.int(min, max); },
       intInclusive: (min, max) => { llamadas++; return base.intInclusive(min, max); },
     };
-    const ctx = contextoConPlantas({ probExpansion: 0.2, ticksVidaAdulta: 1000 }, {}, prng);
+    const ctx = contextoConPlantas(
+      { ticksExpansionMin: 3, ticksExpansionMax: 8, ticksVidaAdulta: 1000 },
+      {},
+      prng,
+    );
     ctx.grid.planta[ctx.grid.indice(4, 4)] = PLANTA.ADULTA;
 
     let nacidos = 0;

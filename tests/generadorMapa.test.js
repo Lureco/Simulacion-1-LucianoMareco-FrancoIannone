@@ -615,7 +615,7 @@ describe('presets', () => {
       formato: 'ecosistemas-presets-v1',
       presets: {
         'Mi isla': { terreno: { umbralAgua: 0.6 } },
-        Bosque: { plantas: { probExpansion: 0.2 }, sprites: { padding: 'basura' } },
+        Bosque: { plantas: { ticksExpansionMin: 6 }, sprites: { padding: 'basura' } },
       },
     });
 
@@ -623,7 +623,7 @@ describe('presets', () => {
 
     expect(panel.mensaje.textContent).toContain('1 actualizados');
     expect(panel.presets['Mi isla'].terreno.umbralAgua).toBe(0.6);
-    expect(panel.presets.Bosque.plantas.probExpansion).toBe(0.2);
+    expect(panel.presets.Bosque.plantas.ticksExpansionMin).toBe(6);
     expect(panel.presets.Bosque.sprites).toBeUndefined();
   });
 

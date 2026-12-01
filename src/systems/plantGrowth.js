@@ -15,8 +15,8 @@
  * - Una `JOVEN` crece a `ADULTA` tras `ticksJovenAAdulta` ticks.
  * - Una `ADULTA` sortea al madurar cuántos pasos esperar y **se expande** a
  *   una celda de tierra vecina vacía al vencer la cuenta (nace una SEMILLA).
- *   La espera media es `1 / probExpansion`, así la tasa es la misma que con
- *   un sorteo por tick pero se llama mucho menos al PRNG.
+ *   La espera sale de `ticksExpansionMin`/`ticksExpansionMax`, así se llama
+ *   al PRNG una vez por expansión y no una vez por planta y por tick.
  * - Una `ADULTA` que cumple `ticksVidaAdulta` ticks **muere por edad** (T30):
  *   pasa a `MUERTA` y al tick siguiente la celda queda como `NADA`. La cuenta
  *   arranca en 0 al llegar a adulta, no desde que nació la semilla.
@@ -24,7 +24,7 @@
  *   siguiente la celda queda como `NADA`.
  *
  * Determinismo: TODO el azar sale del `ctx.prng` (nada de `Math.random()`).
- * El recorrido es por índices contiguos en orden fijo, así que la misma seed
+ * El recorrido sigue la lista activa en orden estable, así que la misma seed
  * da exactamente el mismo resultado tick a tick.
  *
  * Sin `new` en el bucle: la edad y el buffer de nacimientos son typed arrays
@@ -67,35 +67,25 @@ const MAX_ESPERA_EXPANSION = 32767;
  * Plan de expansión de una especie para este paso del autómata.
  *
  * En vez de tirar `prng.float()` por cada adulta en cada tick, la adulta
- * sortea **una vez** cuántos pasos esperar hasta su próxima expansión. Así la
- * tasa media se mantiene (`1 / probExpansion`) y el PRNG se llama ~12 veces
- * menos en un mapa lleno.
+ * sortea **una vez** cuántos pasos esperar hasta su próxima expansión. La
+ * espera sale de `ticksExpansionMin`/`ticksExpansionMax` (ambos incluidos),
+ * así el PRNG se llama ~12 veces menos en un mapa lleno.
  *
  * `modo`:
- * - `0`: nunca se expande (`probExpansion <= 0`).
- * - `1`: se expande en cada paso (`probExpansion >= 1`).
- * - `2`: cuenta atrás aleatoria en `[min, max)`.
+ * - `0`: nunca se expande (`ticksExpansionMax <= 0`).
+ * - `2`: cuenta atrás aleatoria en `[min, max]`.
  *
  * @param {object} config
  * @param {number} especie Uno de `ESPECIE_PLANTA`.
- * @param {number} dispersion Fracción de la media usada como jitter (0..1).
  * @returns {{modo: number, min: number, max: number}}
  */
-function planExpansion(config, especie, dispersion) {
-  const probabilidad = regla(config, especie, 'probExpansion');
-  if (!(probabilidad > 0)) return { modo: 0, min: 0, max: 0 };
-  if (probabilidad >= 1) return { modo: 1, min: 0, max: 0 };
+function planExpansion(config, especie) {
+  const maximo = regla(config, especie, 'ticksExpansionMax');
+  if (!(maximo > 0)) return { modo: 0, min: 0, max: 0 };
 
-  const espera = 1 / probabilidad;
-  const min = Math.min(
-    MAX_ESPERA_EXPANSION,
-    Math.max(1, Math.round(espera * (1 - dispersion))),
-  );
-  // `int(min, max)` excluye el máximo: +1 para que la media quede en `espera`.
-  const max = Math.min(
-    MAX_ESPERA_EXPANSION + 1,
-    Math.max(min + 1, Math.round(espera * (1 + dispersion)) + 1),
-  );
+  const minimo = regla(config, especie, 'ticksExpansionMin');
+  const min = Math.min(MAX_ESPERA_EXPANSION, Math.max(1, Math.round(minimo || 1)));
+  const max = Math.min(MAX_ESPERA_EXPANSION, Math.max(min, Math.round(maximo)));
   return { modo: 2, min, max };
 }
 
@@ -200,8 +190,8 @@ function capaEdad(ctx) {
 
 /**
  * Capa de cuenta atrás hasta la próxima expansión de cada celda.
- * `Int16Array` porque la espera máxima útil ronda la decena de ticks: 2 bytes
- * por celda (2048² ⇒ 8 MiB) en vez de los 4 de un `Int32Array`.
+ * `Int16Array`: 2 bytes por celda (2048² ⇒ 8 MiB) en vez de los 4 de un
+ * `Int32Array`; el tope de 32767 pasos cubre cualquier espera razonable.
  * @param {object} ctx
  * @returns {Int16Array}
  */
@@ -304,9 +294,8 @@ export function pasoVegetacion(ctx) {
   const especies = grid.especiePlanta;
   const edades = capaEdad(ctx);
   const esperas = capaTicksExpansion(ctx);
-  const dispersion = config.entidadesEstaticas.dispersionExpansion ?? 0.5;
-  const expPasto = planExpansion(config, ESPECIE_PLANTA.PASTO, dispersion);
-  const expMicelio = planExpansion(config, ESPECIE_PLANTA.MICELIO, dispersion);
+  const expPasto = planExpansion(config, ESPECIE_PLANTA.PASTO);
+  const expMicelio = planExpansion(config, ESPECIE_PLANTA.MICELIO);
 
   if (ctx._bufferPlantas === undefined || ctx._bufferPlantas.length !== total) {
     ctx._bufferPlantas = new Int32Array(total);
@@ -361,9 +350,8 @@ export function pasoVegetacion(ctx) {
         planta[i] = PLANTA.ADULTA;
         edades[i] = 0;
         // Al llegar a adulta se sortea UNA vez cuánto esperar para expandirse.
-        // `0` en modo 1 es "expandir ya"; en modo 0 no importa.
         const plan = tipo === ESPECIE_PLANTA.MICELIO ? expMicelio : expPasto;
-        esperas[i] = plan.modo === 2 ? prng.int(plan.min, plan.max) : 0;
+        esperas[i] = plan.modo === 2 ? prng.intInclusive(plan.min, plan.max) : 0;
       }
     } else {
       // ADULTA: envejece desde que llegó a adulta (T30).
@@ -381,16 +369,14 @@ export function pasoVegetacion(ctx) {
       // ADULTA: intenta colonizar una vecina con su propia vecindad.
       const plan = tipo === ESPECIE_PLANTA.MICELIO ? expMicelio : expPasto;
       let intentar = false;
-      if (plan.modo === 1) {
-        intentar = true;
-      } else if (plan.modo === 2) {
+      if (plan.modo === 2) {
         let t = esperas[i];
         if (t > 0) t--;
         if (t <= 0) {
           intentar = true;
           // Próxima espera sorteada antes del intento: si no hay vecina libre
           // igualmente hay que esperar otro intervalo.
-          esperas[i] = prng.int(plan.min, plan.max);
+          esperas[i] = prng.intInclusive(plan.min, plan.max);
         } else {
           esperas[i] = t;
         }

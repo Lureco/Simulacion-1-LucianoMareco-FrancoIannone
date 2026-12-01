@@ -18,7 +18,7 @@ const ticks = Math.round(minutos * 60 * TICKS_POR_SEGUNDO);
 
 /**
  * T60: override de UN solo parámetro por corrida (`SECCION.CLAVE=VALOR`).
- * Ejemplo: SIM_OVERRIDE=plantas.probExpansion=0.2 node scripts/simular.mjs 1337 10
+ * Ejemplo: SIM_OVERRIDE=plantas.ticksExpansionMin=3 node scripts/simular.mjs 1337 10
  * Se aplica antes de generar el mundo, así que toda la corrida usa el mismo valor.
  */
 const override = process.env.SIM_OVERRIDE;

@@ -185,14 +185,6 @@ export const CONFIG = {
     ticksPorPasoVegetacion: 6,
     /** Umbral de `radioExpansion` a partir del cual se incluyen las diagonales. */
     umbralVecindadDiagonal: 8,
-    /**
-     * Dispersión del intervalo entre expansiones de una planta adulta (0..1).
-     * El intervalo medio es `1 / probExpansion`; con 0.5 se sortea en
-     * [0.5·media, 1.5·media]. Así se mantiene la misma tasa de reproducción
-     * que con un sorteo por tick, pero se llama al PRNG una vez por expansión
-     * en vez de una vez por planta y por tick.
-     */
-    dispersionExpansion: 0.5,
   },
 
   // ─────────────────────────────────────────────────────────────
@@ -206,8 +198,13 @@ export const CONFIG = {
     ticksJovenAAdulta: 60,
     /** Ticks que vive una planta ADULTA antes de morir por edad (T30). Se empieza a contar al llegar a adulta. */
     ticksVidaAdulta: 500, // 2 minutos de simulación
-    /** Probabilidad por tick de que una planta adulta se reproduzca en una celda vacía vecina. */
-    probExpansion: 0.08,
+    /**
+     * Espera entre expansiones de una planta adulta, en pasos del autómata.
+     * Se sortea un entero en `[ticksExpansionMin, ticksExpansionMax]` (ambos
+     * incluidos) al llegar a adulta. `0, 0` desactiva la expansión.
+     */
+    ticksExpansionMin: 6,
+    ticksExpansionMax: 19,
     /** Vecindad usada por el autómata: 4 (ortogonal) u 8 (incluye diagonales). */
     radioExpansion: 1,
     /** Probabilidad de colonizar una celda vecina ocupada por otra especie. */
@@ -224,7 +221,9 @@ export const CONFIG = {
     ticksSemillaAJoven: 20,
     ticksJovenAAdulta: 60,
     ticksVidaAdulta: 900,
-    probExpansion: 0.05,
+    /** Espera entre expansiones, en pasos del autómata (ambos incluidos). */
+    ticksExpansionMin: 10,
+    ticksExpansionMax: 30,
     radioExpansion: 1,
     /** Probabilidad de colonizar una celda vecina ocupada por otra especie (pasto). */
     probDesplazamiento: 0.0002,
@@ -512,7 +511,7 @@ export const PRESETS = {
   'Por defecto': {},
   'Bosque frondoso': {
     entidadesEstaticas: { poblacionInicial: 4000 },
-    plantas: { probExpansion: 0.14 },
+    plantas: { ticksExpansionMin: 4, ticksExpansionMax: 10 },
     herbivoro: { poblacionInicial: 160 },
     depredador: { poblacionInicial: 12 },
   },
@@ -546,8 +545,8 @@ export const PRESETS = {
    */
   'Máximo estable': {
     entidadesEstaticas: { poblacionInicial: 6000 },
-    plantas: { probExpansion: 0.01, ticksVidaAdulta: 700 },
-    micelio: { probExpansion: 0.008 },
+    plantas: { ticksExpansionMin: 50, ticksExpansionMax: 150, ticksVidaAdulta: 700 },
+    micelio: { ticksExpansionMin: 60, ticksExpansionMax: 190 },
     percepcion: {
       celdaHash: 4,
       ticksEntreBusqueda: 4,
@@ -590,13 +589,15 @@ export const PRESETS = {
       ticksSemillaAJoven: 10,
       ticksJovenAAdulta: 30,
       ticksVidaAdulta: 350,
-      probExpansion: 0.02,
+      ticksExpansionMin: 25,
+      ticksExpansionMax: 75,
     },
     micelio: {
       ticksSemillaAJoven: 10,
       ticksJovenAAdulta: 30,
       ticksVidaAdulta: 450,
-      probExpansion: 0.016,
+      ticksExpansionMin: 31,
+      ticksExpansionMax: 94,
       probDesplazamiento: 0.0004,
     },
     entidades: { edadMaximaTicks: 21600, fraccionEdadInicial: 0.5 },
@@ -654,13 +655,15 @@ export const PRESETS = {
       ticksSemillaAJoven: 1,
       ticksJovenAAdulta: 1,
       ticksVidaAdulta: 7,
-      probExpansion: 1,
+      ticksExpansionMin: 1,
+      ticksExpansionMax: 1,
     },
     micelio: {
       ticksSemillaAJoven: 1,
       ticksJovenAAdulta: 1,
       ticksVidaAdulta: 9,
-      probExpansion: 0.8,
+      ticksExpansionMin: 1,
+      ticksExpansionMax: 2,
       probDesplazamiento: 0.02,
     },
     entidades: { edadMaximaTicks: 432 },
