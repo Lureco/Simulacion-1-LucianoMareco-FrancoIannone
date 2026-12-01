@@ -181,6 +181,8 @@ export const CONFIG = {
     poblacionInicial: 2247,
     /** Actualizar el render de plantas cada N ticks (la vegetación cambia lento). */
     ticksPorRefrescoRender: 10,
+    /** Ejecutar el autómata de vegetación cada N ticks (reduce coste en mapas grandes). */
+    ticksPorPasoVegetacion: 6,
     /** Umbral de `radioExpansion` a partir del cual se incluyen las diagonales. */
     umbralVecindadDiagonal: 8,
   },

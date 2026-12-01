@@ -146,7 +146,12 @@ export function pasoDeSimulacion(ctx, dt) {
 
   // 5. El autómata de vegetación va después de las entidades: el orden
   //    (comer → crecer) es determinista y queda documentado acá.
-  ctx.plantasNacidas = pasoVegetacion(ctx);
+  const cada = ctx.config?.entidadesEstaticas?.ticksPorPasoVegetacion ?? 1;
+  if (ctx.tick % cada === 0) {
+    ctx.plantasNacidas = pasoVegetacion(ctx);
+  } else {
+    ctx.plantasNacidas = 0;
+  }
 }
 
 /** Reexportado para no obligar a los tests a importar el enum a mano. */

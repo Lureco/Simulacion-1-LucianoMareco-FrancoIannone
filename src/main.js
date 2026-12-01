@@ -33,7 +33,7 @@ import { TERRENO } from './world/cell.js';
 import {
   sembrarVegetacion,
   contarPlantas,
-  contarPlantasPorEspecie,
+  asegurarConteo,
 } from './systems/plantGrowth.js';
 import { Hud } from './ui/hud.js';
 import { Controles } from './ui/controles.js';
@@ -381,7 +381,12 @@ function conteoPlantasActual(ahora) {
     ahora - ultimoConteoPlantas >= CONFIG.ui.hudIntervaloMs ||
     ctx.tick < tickUltimoConteo
   ) {
-    conteoPlantasCache = contarPlantasPorEspecie(ctx);
+    if (ctx.grid) asegurarConteo(ctx, ctx.grid);
+    conteoPlantasCache = {
+      pasto: ctx._pastoVivos ?? 0,
+      micelio: ctx._micelioVivos ?? 0,
+      desplazamientos: ctx.desplazamientos ?? 0,
+    };
     ultimoConteoPlantas = ahora;
     tickUltimoConteo = ctx.tick;
   }

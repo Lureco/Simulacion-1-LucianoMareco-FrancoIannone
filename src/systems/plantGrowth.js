@@ -79,6 +79,77 @@ const VECINOS_8 = [...VECINOS_4, [1, 1], [1, -1], [-1, 1], [-1, -1]];
  * @param {object} ctx
  * @returns {Int32Array}
  */
+export function asegurarConteo(ctx, grid) {
+  if (!grid) return;
+  // Si los contadores no coinciden con la lista activa, recalcular (cubre
+  // ediciones manuales de la grilla en tests).
+  const activos = ctx._nActivas ?? 0;
+  const contados = (ctx._pastoVivos ?? 0) + (ctx._micelioVivos ?? 0) + (ctx._plantasMuertas ?? 0);
+  const inconsistente = ctx._pastoVivos === undefined || ctx._activas === undefined || contados !== activos;
+  if (ctx._plantasGridTotal !== grid.total || inconsistente) {
+    let pasto = 0;
+    let micelio = 0;
+    let muertas = 0;
+    const planta = grid.planta;
+    const especies = grid.especiePlanta;
+    for (let i = 0; i < grid.total; i++) {
+      const e = planta[i];
+      if (e === PLANTA.NADA) continue;
+      if (e === PLANTA.MUERTA) {
+        muertas++;
+        continue;
+      }
+      if (especies !== undefined && especies[i] === ESPECIE_PLANTA.MICELIO) micelio++;
+      else pasto++;
+    }
+    ctx._pastoVivos = pasto;
+    ctx._micelioVivos = micelio;
+    ctx._plantasMuertas = muertas;
+    ctx._plantasGridTotal = grid.total;
+  }
+}
+
+export function asegurarActivas(ctx, grid) {
+  if (!grid) return;
+  let need = ctx._activas === undefined || ctx._posActiva === undefined || ctx._activas.length !== grid.total || ctx._activasGridTotal !== grid.total;
+  // Detectar ediciones manuales (tests) en grillas pequeñas sin coste en producción.
+  if (!need && grid.total <= 10000) {
+    const contados = (ctx._pastoVivos ?? 0) + (ctx._micelioVivos ?? 0) + (ctx._plantasMuertas ?? 0);
+    if (contados !== ctx._nActivas) need = true;
+    else {
+      // verificar que la lista apunte a celdas no-NADA
+      for (let v = 0; v < ctx._nActivas; v++) {
+        if (grid.planta[ctx._activas[v]] === PLANTA.NADA) { need = true; break; }
+      }
+    }
+  }
+  if (need) {
+    ctx._activas = new Int32Array(grid.total);
+    ctx._posActiva = new Int32Array(grid.total);
+    ctx._posActiva.fill(-1);
+    ctx._nActivas = 0;
+    const planta = grid.planta;
+    for (let i = 0; i < grid.total; i++) {
+      if (planta[i] !== PLANTA.NADA) {
+        ctx._posActiva[i] = ctx._nActivas;
+        ctx._activas[ctx._nActivas++] = i;
+      }
+    }
+    ctx._activasGridTotal = grid.total;
+  } else if (ctx._activasGridTotal !== grid.total) {
+    ctx._posActiva.fill(-1);
+    ctx._nActivas = 0;
+    const planta = grid.planta;
+    for (let i = 0; i < grid.total; i++) {
+      if (planta[i] !== PLANTA.NADA) {
+        ctx._posActiva[i] = ctx._nActivas;
+        ctx._activas[ctx._nActivas++] = i;
+      }
+    }
+    ctx._activasGridTotal = grid.total;
+  }
+}
+
 function capaEdad(ctx) {
   if (ctx._edadPlantas === undefined || ctx._edadPlantas.length !== ctx.grid.total) {
     ctx._edadPlantas = new Int32Array(ctx.grid.total);
@@ -141,6 +212,8 @@ export function sembrarVegetacion(ctx, cantidad) {
 
   // La vegetación regenerada arranca con edad 0.
   capaEdad(ctx).fill(0);
+  asegurarConteo(ctx, grid);
+  asegurarActivas(ctx, grid);
 }
 
 /**
@@ -157,6 +230,14 @@ export function pasoVegetacion(ctx) {
   const { grid, prng } = ctx;
   if (!grid) return 0;
 
+  asegurarActivas(ctx, grid);
+  asegurarConteo(ctx, grid);
+
+  // Mapa sin plantas vivas ni materia muerta: no hay nada que actualizar.
+  if (ctx._pastoVivos + ctx._micelioVivos === 0 && ctx._plantasMuertas === 0) {
+    return 0;
+  }
+
   const config = ctx.config;
   const umbralVecindadDiagonal = config.entidadesEstaticas.umbralVecindadDiagonal;
   const total = grid.total;
@@ -167,26 +248,38 @@ export function pasoVegetacion(ctx) {
   const especies = grid.especiePlanta;
   const edades = capaEdad(ctx);
 
-  if (ctx._bufferPlantas === undefined) {
+  if (ctx._bufferPlantas === undefined || ctx._bufferPlantas.length !== total) {
     ctx._bufferPlantas = new Int32Array(total);
   }
   const buffer = ctx._bufferPlantas;
   let nacimientos = 0;
 
-  for (let i = 0; i < total; i++) {
+  const activas = ctx._activas;
+  const pos = ctx._posActiva;
+  const antes = ctx._nActivas;
+  const remover = [];
+  const agregar = [];
+  for (let k = 0; k < antes; k++) {
+    const i = activas[k];
+    if (i < 0 || i >= grid.total) continue;
     const estado = planta[i];
-
-    if (estado === PLANTA.NADA) continue;
+    if (estado === 0) continue; // PLANTA.NADA
     if (estado === PLANTA.MUERTA) {
       // La materia muerta se descompone: la celda vuelve a estar disponible.
       planta[i] = PLANTA.NADA;
       edades[i] = 0;
       if (especies !== undefined) especies[i] = ESPECIE_PLANTA.PASTO;
+      ctx._plantasMuertas = Math.max(0, ctx._plantasMuertas - 1);
+      remover.push(i);
       continue;
     }
 
     // Fuera de tierra la planta no puede sostenerse (T28/T30).
     if (terreno[i] !== TERRENO.TIERRA) {
+      const tipoMuerte = especieEn(grid, i);
+      if (tipoMuerte === ESPECIE_PLANTA.MICELIO) ctx._micelioVivos = Math.max(0, ctx._micelioVivos - 1);
+      else ctx._pastoVivos = Math.max(0, ctx._pastoVivos - 1);
+      ctx._plantasMuertas++;
       planta[i] = PLANTA.MUERTA;
       edades[i] = 0;
       if (especies !== undefined) especies[i] = ESPECIE_PLANTA.PASTO;
@@ -209,6 +302,9 @@ export function pasoVegetacion(ctx) {
     } else {
       // ADULTA: envejece desde que llegó a adulta (T30).
       if (++edades[i] >= regla(config, tipo, 'ticksVidaAdulta')) {
+        if (tipo === ESPECIE_PLANTA.MICELIO) ctx._micelioVivos = Math.max(0, ctx._micelioVivos - 1);
+        else ctx._pastoVivos = Math.max(0, ctx._pastoVivos - 1);
+        ctx._plantasMuertas++;
         planta[i] = PLANTA.MUERTA;
         edades[i] = 0;
         if (especies !== undefined) especies[i] = ESPECIE_PLANTA.PASTO;
@@ -237,14 +333,47 @@ export function pasoVegetacion(ctx) {
           const j = desplaza ? -2 - destino : destino;
           // Reserva INMEDIATA: sin esto dos adultas pueden elegir la misma
           // vecina, `nacimientos` cuenta 2 y el mapa termina con 1 semilla.
+          const prevPlanta = planta[j];
+          const prevTipo = especies !== undefined ? especies[j] : ESPECIE_PLANTA.PASTO;
           planta[j] = PLANTA.SEMILLA;
           edades[j] = 0;
           if (especies !== undefined) especies[j] = tipo;
           if (desplaza) ctx.desplazamientos = (ctx.desplazamientos ?? 0) + 1;
           buffer[nacimientos++] = j;
+
+          // Contadores incrementales: la nueva semilla suma; si reemplaza
+          // a una planta viva o muerta, resta lo correspondiente.
+          if (prevPlanta === PLANTA.MUERTA) {
+            ctx._plantasMuertas = Math.max(0, ctx._plantasMuertas - 1);
+          } else if (prevPlanta !== PLANTA.NADA) {
+            if (prevTipo === ESPECIE_PLANTA.MICELIO) ctx._micelioVivos = Math.max(0, ctx._micelioVivos - 1);
+            else ctx._pastoVivos = Math.max(0, ctx._pastoVivos - 1);
+          }
+          if (tipo === ESPECIE_PLANTA.MICELIO) ctx._micelioVivos++;
+          else ctx._pastoVivos++;
+          if (prevPlanta === PLANTA.NADA) agregar.push(j);
         }
       }
     }
+  }
+
+  // Aplicar remociones (swap-remove) de celdas que quedaron en NADA.
+  for (let r = 0; r < remover.length; r++) {
+    const i = remover[r];
+    const p = pos[i];
+    if (p === -1) continue;
+    const last = activas[--ctx._nActivas];
+    activas[p] = last;
+    if (last !== i) pos[last] = p;
+    pos[i] = -1;
+  }
+
+  // Aplicar adiciones de nuevas semillas.
+  for (let a = 0; a < agregar.length; a++) {
+    const j = agregar[a];
+    if (pos[j] !== -1) continue;
+    pos[j] = ctx._nActivas;
+    activas[ctx._nActivas++] = j;
   }
 
   return nacimientos;
@@ -323,6 +452,23 @@ export function comerPlanta(ctx, indice) {
 
   const estado = grid.planta[indice];
   if (estado !== PLANTA.ADULTA && estado !== PLANTA.JOVEN) return false;
+
+  asegurarConteo(ctx, grid);
+  asegurarActivas(ctx, grid);
+  const tipo = especieEn(grid, indice);
+  if (tipo === ESPECIE_PLANTA.MICELIO) ctx._micelioVivos = Math.max(0, ctx._micelioVivos - 1);
+  else ctx._pastoVivos = Math.max(0, ctx._pastoVivos - 1);
+
+  // remover de lista activa
+  const pos = ctx._posActiva;
+  const activas = ctx._activas;
+  const p = pos[indice];
+  if (p !== -1) {
+    const last = activas[--ctx._nActivas];
+    activas[p] = last;
+    if (last !== indice) pos[last] = p;
+    pos[indice] = -1;
+  }
 
   grid.planta[indice] = PLANTA.NADA;
   if (grid.especiePlanta !== undefined) grid.especiePlanta[indice] = ESPECIE_PLANTA.PASTO;
